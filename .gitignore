@@ -1,0 +1,13 @@
+db/data/
+data/
+models/
+logs/
+bin/
+bundle/
+.env
+.gocache/
+/dev/
+/out/
+/testdata/
+*.bak
+*.log

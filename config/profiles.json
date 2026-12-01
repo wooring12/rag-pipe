@@ -1,0 +1,23 @@
+[
+  {
+    "name": "bge-m3-local",
+    "base_url": "http://127.0.0.1:{LLAMA_PORT}/v1",
+    "model": "bge-m3",
+    "native_dim": 1024,
+    "query_prefix": "",
+    "doc_prefix": "",
+    "batch_size": 16,
+    "timeout_sec": 600
+  },
+  {
+    "name": "qwen3-8b-endpoint",
+    "base_url": "http://NODE_IP:NODE_PORT/v1",
+    "model": "Qwen3-Embedding-8B",
+    "api_key_env": "RAGPIPE_EMBED_API_KEY",
+    "native_dim": 4096,
+    "query_prefix": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ",
+    "doc_prefix": "",
+    "batch_size": 32,
+    "timeout_sec": 300
+  }
+]

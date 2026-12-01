@@ -1,0 +1,12 @@
+{
+  "_설명": ["확장자별 변환 도구. 값은 [도구 이름, 인자...] 이고 파일 경로가 맨 뒤에 붙는다. 도구는 tools 폴더에 둔다."],
+  ".docx": ["docx2md", "-html-table"],
+  ".docm": ["docx2md", "-html-table"],
+  ".xlsx": ["doc2md"], ".xlsm": ["doc2md"], ".xls": ["doc2md"],
+  ".pptx": ["doc2md"], ".pptm": ["doc2md"],
+  ".odt": ["doc2md"], ".ods": ["doc2md"], ".odp": ["doc2md"], ".rtf": ["doc2md"],
+  ".html": ["doc2md"], ".htm": ["doc2md"], ".pdf": ["doc2md"],
+  ".doc": ["downmark"],
+  ".ppt": ["goppt"],
+  ".hwp": ["hwp2md"], ".hwpx": ["hwp2md"]
+}
