@@ -2,7 +2,7 @@
 
 # rag-pipe (`ragpipe`)
 
-**오피스·한글·PDF 문서를 마크다운 변환 → 계층 청킹 → pgvector 벡터 색인까지 단일 Go 바이너리로 자동화하는 오프라인 친화 RAG 파이프라인**
+**오피스·한글·PDF 문서를 마크다운 변환 → 계층 청킹 → pgvector 벡터 색인까지 단일 Go 바이너리로 자동화하는 로컬 RAG 파이프라인**
 
 [![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Platforms](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-2f363d?logo=linux&logoColor=white)](#download--installation)
@@ -33,10 +33,10 @@
 ## Demo
 
 <div align="center">
-  <img src="./docs/demo.gif" alt="rag-pipe CLI & Selftest Demo" width="100%"/>
+  <img src="./docs/demo.gif" alt="rag-pipe workflow demo" width="100%"/>
 </div>
 
-`rag-pipe`는 **폐쇄망 Windows · Linux 환경**에서도 컨테이너나 외부 SaaS 없이 **문서 파싱 · 제목 경로 보존 청킹 · OpenAI 호환 임베딩(`llama-server` / vLLM) · PostgreSQL `pgvector` HNSW 검색 · 에이전트용 MCP 서버**를 하나의 정적 Go 바이너리(`ragpipe`)로 구동·감독하는 로컬 RAG 파이프라인입니다.
+`rag-pipe`는 외부 SaaS나 컨테이너 없이 **폐쇄망 Windows · Linux 환경**에서도 바로 실행할 수 있는 정적 Go 바이너리(`ragpipe`) 기반 로컬 RAG 파이프라인입니다. 오피스·한글·PDF 문서 변환, 제목 경로를 보존하는 계층 청킹, 로컬 또는 원격 OpenAI 호환 임베딩(`llama-server` / vLLM), PostgreSQL `pgvector` HNSW 검색, AI 에이전트용 MCP 서버 13종 도구를 한 번에 제공합니다.
 
 ---
 
@@ -64,7 +64,7 @@
   <img src="./docs/architecture.svg" alt="rag-pipe Excalidraw-style Architecture Map" width="100%"/>
 </div>
 
-> **원문·청크·벡터 3단 분리 스키마**: PostgreSQL `ragpipe` 스키마는 `document`(SHA-256 중복 방지·상태 큐) → `chunk`(원문·제목 경로·쪽 번호) → `chunk_embedding`(`profile_id`별 `vector(1024)` + 부분 HNSW 코사인 인덱스)을 분리 저장합니다. 임베딩 프로필을 전환해도 문서를 재파싱하지 않고 `backfillLoop` 워커가 기존 청크의 새 벡터를 자동 생성합니다.
+> **원문 · 청크 · 벡터 3단 분리 스키마**: PostgreSQL `ragpipe` 스키마는 `document`(SHA-256 중복 방지·상태 큐) → `chunk`(원문·제목 경로·쪽 번호) → `chunk_embedding`(프로필별 `vector(1024)` + 부분 HNSW 인덱스)으로 분리되어 있습니다. 임베딩 모델을 교체해도 문서를 다시 파싱하지 않고 백그라운드 백필 워커가 기존 청크의 새 벡터만 자동으로 생성합니다.
 
 ---
 
@@ -72,13 +72,13 @@
 
 | 영역 | 구현 상세 |
 | :--- | :--- |
-| **단일 명령 프로세스 감독** | `ragpipe up` 하나로 로컬 PostgreSQL(`initdb`·`pg_ctl`)과 CPU/로컬 `llama-server`를 기동·감시하고 장애 시 자동 재시작 (`internal/supervise`). 외부 DB/vLLM 사용 시 `ragpipe serve`로 API·워커만 분리 실행 |
-| **오피스·한글·PDF 포맷 지원** | `.md`/`.txt`/`.csv`/`.tsv`/`.json`/`.yaml` 직독과 더불어 `config/converters.json` 매핑을 통해 `docx2md`(`.docx`, `.docm`), `doc2md`(`.pdf`, `.xlsx`, `.pptx`, `.html`, `.odt`, `.rtf`), `downmark`(`.doc`), `goppt`(`.ppt`), `hwp2md`(`.hwp` 5.0 OLE 검증·`.hwpx`) 실행 |
-| **제목 경로·페이지 보존 청킹** | `internal/chunk`가 Markdown 헤딩(`#`~`######`) → 문단 → 문장 순으로 경계를 나누고 한·중·일/영문 가중 토큰 어림(`EstTokens`)과 오버랩을 계산하며, 상위 제목 경로(`headings`)를 임베딩 입력 앞에 결합 |
-| **프로필 기반 유연한 임베딩** | `config/profiles.json`으로 로컬 `bge-m3-local`(1024d)과 원격 `qwen3-8b-endpoint`(4096d → MRL 앞 1024차원 절단 + L2 재정규화) 등을 선언하고 `/v1/embeddings` 배치 호출 및 백오프 재시도 지원 |
-| **장애 복원 비동기 워커** | `internal/worker`가 서버 재시작 시 `parsing`/`embedding` 중단 문서를 자동 재큐잉하며, 임베딩 서버 일시 장애·인증 오류(`401/403`)·설정 오류(`404`) 시 문서를 실패 처리하지 않고 대기열로 되돌려 복구 시 자동 이어하기 |
-| **에이전트용 MCP 서버 내장** | `ragpipe mcp`가 표준 입출력 JSON-RPC 2.0(`2026-07-28` 및 `2025-11-25`~`2024-11-05`)으로 검색·적재·상태·운영·설정·로그 13개 도구를 제공하고 응답 내 토큰·DB 비밀번호를 자동 마스킹(`***`) |
-| **내장 자체 검증(`selftest`)** | `ragpipe selftest`가 정답표(`manifest.json`) 기반으로 형식별 업로드·검색 순위·필수 키워드 포함 여부를 검증하고 오프라인 단일 HTML 보고서를 생성 |
+| **단일 명령 프로세스 감독** | `ragpipe up` 한 번으로 로컬 PostgreSQL과 `llama-server`를 함께 기동·감시하고 장애 시 자동 재시작합니다. 외부 DB나 vLLM을 쓸 때는 `ragpipe serve`로 API와 워커만 분리 실행할 수 있습니다. |
+| **오피스·한글·PDF 폭넓은 포맷 지원** | `.md`·`.txt`·`.csv`·`.json`·`.yaml`은 직접 읽고, `.docx`·`.pdf`·`.xlsx`·`.pptx`·`.hwp`·`.hwpx` 등은 `config/converters.json`에 매핑된 변환기(`docx2md`, `doc2md`, `hwp2md`, `downmark`, `goppt`)로 일관되게 마크다운으로 변환합니다. |
+| **제목 경로·쪽 번호 보존 청킹** | 헤딩(`#`~`######`) → 문단 → 문장 순서로 자연스럽게 분할하며, 한글·영문 가중 토큰 어림과 오버랩을 계산합니다. 상위 제목 경로를 임베딩 입력 앞에 결합해 검색 정확도를 높입니다. |
+| **프로필 기반 유연한 임베딩** | 로컬 CPU용 `bge-m3-local`(1024d)과 원격 `qwen3-8b-endpoint`(4096d → MRL 앞 1024차원 절단 + L2 정규화)를 `config/profiles.json`으로 선언하고 손쉽게 전환할 수 있습니다. |
+| **장애 복원 비동기 워커** | 서버 재시작 시 중단된 문서를 자동으로 다시 대기열에 올립니다. 임베딩 서버 일시 장애나 인증·설정 오류가 발생해도 문서를 영구 실패로 버리지 않고 복구 시 자동 재개합니다. |
+| **에이전트용 MCP 서버 내장** | `ragpipe mcp`로 표준 입출력 JSON-RPC 2.0 서버를 실행해 검색·적재·파이프라인 제어·설정·로그 조회 등 13개 도구를 제공합니다. 응답에 포함된 API 토큰과 DB 비밀번호는 자동으로 마스킹(`***`)합니다. |
+| **내장 자체 검증(`selftest`)** | `ragpipe selftest`가 포맷별 시험 문서 업로드, 검색 순위, 필수 키워드 포함 여부를 자동 검증하고 오프라인 단일 HTML 보고서를 생성합니다. |
 
 ---
 
@@ -86,7 +86,7 @@
 
 ### 1. 소스 빌드 (Linux / Windows 정적 바이너리)
 
-의존성이 `vendor/` 구성을 기준으로 정적(`CGO_ENABLED=0`) 빌드되도록 스크립트가 준비되어 있습니다.
+`vendor/` 구성을 기준으로 외부 런타임 의존성 없는 정적(`CGO_ENABLED=0`) 바이너리로 빌드됩니다.
 
 ```bash
 git clone https://github.com/wooring12/rag-pipe.git
@@ -99,7 +99,7 @@ cd rag-pipe
 
 ### 2. Windows 폐쇄망 오프라인 설치 번들
 
-Windows 10+ 환경에서는 `win/`의 PowerShell 스크립트(UTF-8/cp949 호환 순수 ASCII 작성)로 오프라인 번들을 구성·운영할 수 있습니다. ([win/README.md](./win/README.md) 참고)
+Windows 10+ 환경에서는 `win/` 폴더의 PowerShell 스크립트로 오프라인 번들을 간편하게 설치·운영할 수 있습니다. 자세한 절차는 [win/README.md](./win/README.md)를 참고하세요.
 
 ```powershell
 # 1) 번들 검증 + llama-server 압축 해제 + VC++ 런타임 복사 + ragpipe.env(랜덤 토큰/비밀번호) 생성
@@ -174,7 +174,7 @@ python3 scripts/test-mcp.py <설치_폴더>
 
 ## MCP Server Integration
 
-`ragpipe mcp`는 Codex 등 MCP 클라이언트와 표준 입출력으로 통신하며, 파이프라인 미기동 상태에서도 설정 조회·수정·기동·로그 확인이 가능합니다.
+`ragpipe mcp`는 Codex 등 MCP 클라이언트와 표준 입출력으로 통신하며, 파이프라인이 꺼진 상태에서도 설정 조회·변경·기동·로그 확인이 가능합니다.
 
 | 분류 | 제공 도구 (13종) |
 | :--- | :--- |
@@ -211,7 +211,7 @@ rag-pipe/
 │   └── migrations/001_init.sql # embed_profile · document · chunk · chunk_embedding 스키마
 ├── docs/
 │   ├── architecture.svg        # Excalidraw 스타일 아키텍처 다이어그램
-│   └── demo.gif                # 빌드·기동·적재·검색·자체검증 터미널 데모
+│   └── demo.gif                # 적재 · 청킹 · HNSW 검색 · MCP 13종 도구 워크플로우 데모
 ├── internal/
 │   ├── api/api.go              # Bearer 인증 및 REST HTTP API 핸들러
 │   ├── chunk/                  # 제목·문단·문장 계층 청킹 및 CJK/영문 토큰 어림 (+ 단위 테스트)
